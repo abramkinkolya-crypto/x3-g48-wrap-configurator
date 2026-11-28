@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>X3 G48 — примерка плёнки WEMA LAB</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;font-family:system-ui,sans-serif;background:#111;color:#fff}
+canvas{display:block}
+#ui{position:fixed;left:8px;top:8px;width:min(290px,calc(100vw - 16px));background:rgba(15,18,22,.82);backdrop-filter:blur(8px);padding:12px;border-radius:14px;max-height:calc(100vh - 16px);overflow:auto}
+#ui.min #body{display:none}
+#tg{float:right;cursor:pointer;padding:0 8px;background:#ffffff22;border-radius:8px}
+h3{margin:0 0 8px;font-size:15px}h4{margin:14px 0 6px;font-size:12px;opacity:.6;text-transform:uppercase;letter-spacing:.06em}
+.sw{display:flex;align-items:center;gap:10px;padding:7px;border-radius:9px;cursor:pointer;border:2px solid transparent;font-size:13px}
+.sw:hover{background:#ffffff14}.sw.on{border-color:#4ade80}.dot{width:30px;height:30px;border-radius:50%;flex:none;border:1px solid #fff4}
+.sw small{display:block;opacity:.55;font-size:11px}
+.row{display:flex;gap:6px;flex-wrap:wrap}.btn{padding:8px 11px;border-radius:9px;background:#ffffff18;cursor:pointer;font-size:13px;user-select:none}
+.btn.on{background:#4ade80;color:#000;font-weight:600}
+label{font-size:12px;display:block;margin-top:10px}
+</style></head><body>
+<div id="ui">
+<span id="tg">▾</span><h3>BMW X3 (G48) — плёнка</h3>
+<div id="body">
+<div id="colors"></div>
+<h4>Время суток</h4><div class="row" id="times"></div>
+<h4>Погода</h4><div class="row" id="weather"></div>
+<label><input type="checkbox" id="rot"> Автовращение</label>
+<label><input type="checkbox" id="wet" checked> Мокрый асфальт при дожде/снеге</label>
+<div style="font-size:11px;opacity:.5;margin-top:10px">Палец/мышь: вращать, щипок/колесо: зум. Модель упрощённая, цвета подобраны по фото образцов.</div>
+</div></div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+const COLORS=[
+ {n:'Metallic Bright Green Gloss',c:'WL-PPF-G-90374',hex:0x04502d,t:'gloss',metal:.6},
+ {n:'Matt Green Chrome',c:'WL-PPF-M-92561',hex:0x1d6b47,t:'matt',metal:.5},
+ {n:'Matt Viper Green',c:'WL-PPF-M-92542',hex:0xb4f03c,t:'matt',metal:.2},
+ {n:'Metallic Green Gloss',c:'WL-PPF-G-90372',hex:0x143d2a,t:'gloss',metal:.7},
+ {n:'Pearlescent Green Gloss',c:'WL-PPF-G-90371',hex:0x2fae78,t:'pearl',metal:.5},
+];
+const TIMES={
+ 'Утро':{sky:0xf2b98a,fog:0xe8c3a5,sun:0xffc890,si:2.2,pos:[-30,10,20],hemi:.7,env:.7,night:0},
+ 'День':{sky:0x8cc6f2,fog:0xbfdcf0,sun:0xffffff,si:3.2,pos:[15,40,20],hemi:1,env:1,night:0},
+ 'Вечер':{sky:0xe0714a,fog:0xb56a55,sun:0xff8a50,si:2,pos:[35,8,-15],hemi:.55,env:.6,night:.3},
+ 'Ночь':{sky:0x050a1a,fog:0x070c1c,sun:0x6f8fff,si:.35,pos:[-20,30,-10],hemi:.15,env:.12,night:1}};
+const WEATHER={'Солнце':{dim:1,fogK:1,p:0},'Дождь':{dim:.55,fogK:2.2,p:1,gray:.55},'Снег':{dim:.8,fogK:2.5,p:2,gray:.6}};
+let cur=COLORS[0],time='День',wea='Солнце';
+
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.toneMapping=THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,.1,300);cam.position.set(7,2.6,7);
+const ctl=new OrbitControls(cam,renderer.domElement);ctl.target.set(0,.8,0);ctl.enableDamping=true;ctl.maxPolarAngle=Math.PI/2-.02;ctl.minDistance=4;ctl.maxDistance=25;
+const pm=new THREE.PMREMGenerator(renderer);scene.environment=pm.fromScene(new RoomEnvironment(),.04).texture;
+
+const hemi=new THREE.HemisphereLight(0xffffff,0x444455,1);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,3);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:120});scene.add(sun);
+const orb=new THREE.Mesh(new THREE.SphereGeometry(2,24,24),new THREE.MeshBasicMaterial({color:0xffffee,fog:false}));scene.add(orb);
+
+const groundMat=new THREE.MeshStandardMaterial({color:0x3a3a3e,roughness:.9});
+const ground=new THREE.Mesh(new THREE.CircleGeometry(150,64),groundMat);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const lane=new THREE.Mesh(new THREE.PlaneGeometry(.15,300),new THREE.MeshBasicMaterial({color:0xcccccc}));lane.rotation.x=-Math.PI/2;lane.position.set(4.5,.01,0);scene.add(lane);
+const snowCover=new THREE.Mesh(new THREE.CircleGeometry(150,64),new THREE.MeshStandardMaterial({color:0xf2f6ff,roughness:1,transparent:true,opacity:0}));
+snowCover.rotation.x=-Math.PI/2;snowCover.position.y=.02;snowCover.receiveShadow=true;scene.add(snowCover);
+const treeG=new THREE.Group();
+for(let i=0;i<60;i++){const a=Math.random()*6.28,r=25+Math.random()*50;const t=new THREE.Group();
+ const tr=new THREE.Mesh(new THREE.CylinderGeometry(.2,.3,2),new THREE.MeshStandardMaterial({color:0x4a3220}));tr.position.y=1;
+ const cr=new THREE.Mesh(new THREE.ConeGeometry(1.8,5,8),new THREE.MeshStandardMaterial({color:0x2d5a35}));cr.position.y=4;
+ t.add(tr,cr);t.position.set(Math.cos(a)*r,0,Math.sin(a)*r);t.scale.setScalar(.8+Math.random());treeG.add(t);}
+scene.add(treeG);
+
+const paint=new THREE.MeshPhysicalMaterial({color:cur.hex});
+const glass=new THREE.MeshPhysicalMaterial({color:0x0a1218,roughness:.05,metalness:.2,clearcoat:1});
+const black=new THREE.MeshStandardMaterial({color:0x101010,roughness:.6});
+const chrome=new THREE.MeshStandardMaterial({color:0xcccccc,metalness:1,roughness:.2});
+const headMat=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xffffff,emissiveIntensity:0});
+const tailMat=new THREE.MeshStandardMaterial({color:0x880000,emissive:0xff0000,emissiveIntensity:0});
+const car=new THREE.Group();scene.add(car);
+function ext(pts,w,mat,bev=.08){const s=new THREE.Shape();s.moveTo(pts[0][0],pts[0][1]);
+ pts.slice(1).forEach(p=>s.lineTo(p[0],p[1]));s.closePath();
+ const g=new THREE.ExtrudeGeometry(s,{depth:w-2*bev,bevelEnabled:true,bevelSize:bev,bevelThickness:bev,bevelSegments:4,curveSegments:8});
+ g.translate(0,0,-(w-2*bev)/2);const m=new THREE.Mesh(g,mat);m.castShadow=true;return m;}
+const lower=[[-2.38,.45],[-2.38,.95],[-2.2,1.05],[-1.2,1.12],[1.4,1.12],[2.2,.98],[2.38,.8],[2.38,.45]];
+car.add(ext(lower,1.8,paint,.12));
+car.add(ext([[-1.95,1.05],[-1.55,1.62],[-.9,1.78],[.45,1.78],[1.15,1.6],[1.55,1.1]],1.62,paint,.1));
+const gp=[[-1.75,1.12],[-1.45,1.58],[-.9,1.7],[.4,1.7],[1.0,1.57],[1.35,1.12]];
+const win=ext(gp,1.66,glass,.02);car.add(win);
+[-.25,.62].forEach(x=>{const p=new THREE.Mesh(new THREE.BoxGeometry(.08,.6,1.7),paint);p.position.set(x,1.4,0);p.rotation.z=-.05;car.add(p);});
+const tyre=new THREE.MeshStandardMaterial({color:0x151515,roughness:.9}),rim=new THREE.MeshStandardMaterial({color:0x888a90,metalness:1,roughness:.25});
+[[1.45,.45,.88],[1.45,.45,-.88],[-1.45,.45,.88],[-1.45,.45,-.88]].forEach(([x,y,z])=>{const w=new THREE.Group();
+ const t=new THREE.Mesh(new THREE.CylinderGeometry(.46,.46,.3,32),tyre);t.rotation.x=Math.PI/2;t.castShadow=true;
+ const r=new THREE.Mesh(new THREE.CylinderGeometry(.32,.32,.32,24),rim);r.rotation.x=Math.PI/2;
+ w.add(t,r);for(let i=0;i<5;i++){const sp=new THREE.Mesh(new THREE.BoxGeometry(.5,.05,.33),black);sp.rotation.z=i*Math.PI/5;w.add(sp);}
+ w.position.set(x,y,z);car.add(w);});
+[.32,-.32].forEach(z=>{const k=new THREE.Mesh(new THREE.BoxGeometry(.06,.34,.5),black);k.position.set(2.44,.78,z);car.add(k);
+ const f=new THREE.Mesh(new THREE.BoxGeometry(.07,.38,.54),chrome);f.position.set(2.42,.78,z);car.add(f);});
+[.68,-.68].forEach(z=>{const h=new THREE.Mesh(new THREE.BoxGeometry(.15,.12,.45),headMat);h.position.set(2.4,.95,z);car.add(h);
+ const t=new THREE.Mesh(new THREE.BoxGeometry(.1,.14,.5),tailMat);t.position.set(-2.4,.98,z);car.add(t);});
+const bump=new THREE.Mesh(new THREE.BoxGeometry(.2,.22,1.7),black);bump.position.set(2.32,.42,0);car.add(bump);
+const bump2=bump.clone();bump2.position.x=-2.32;car.add(bump2);
+const sill=new THREE.Mesh(new THREE.BoxGeometry(2.2,.1,1.86),black);sill.position.y=.42;car.add(sill);
+[.93,-.93].forEach(z=>{const m=new THREE.Mesh(new THREE.BoxGeometry(.2,.14,.12),paint);m.position.set(.95,1.2,z);car.add(m);});
+[.7,-.7].forEach(z=>{const r=new THREE.Mesh(new THREE.BoxGeometry(2.3,.04,.05),black);r.position.set(-.35,1.84,z);car.add(r);});
+const spots=[.68,-.68].map(z=>{const s=new THREE.SpotLight(0xfff2d0,0,40,.5,.6);s.position.set(2.4,.95,z);s.target.position.set(15,0,z);car.add(s,s.target);return s;});
+const tailL=new THREE.PointLight(0xff0000,0,6);tailL.position.set(-2.6,1,0);car.add(tailL);
+car.position.y=.02;
+
+function applyPaint(){
+ const c=cur;paint.color.set(c.hex);
+ if(c.t==='gloss')Object.assign(paint,{metalness:c.metal,roughness:.25,clearcoat:1,clearcoatRoughness:.03,iridescence:0});
+ if(c.t==='matt')Object.assign(paint,{metalness:c.metal,roughness:.55,clearcoat:0,clearcoatRoughness:.5,iridescence:0});
+ if(c.t==='pearl')Object.assign(paint,{metalness:c.metal,roughness:.22,clearcoat:1,clearcoatRoughness:.03,iridescence:1,iridescenceIOR:1.6,iridescenceThicknessRange:[200,600]});
+ paint.needsUpdate=true;
+}
+const N=5000;const pg=new THREE.BufferGeometry();const pos=new Float32Array(N*3);
+for(let i=0;i<N;i++){pos[i*3]=(Math.random()-.5)*50;pos[i*3+1]=Math.random()*25;pos[i*3+2]=(Math.random()-.5)*50;}
+pg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+const pmat=new THREE.PointsMaterial({color:0xaabbdd,size:.08,transparent:true,opacity:.7,depthWrite:false});
+const parts=new THREE.Points(pg,pmat);parts.frustumCulled=false;scene.add(parts);
+
+function apply(){
+ const T=TIMES[time],W=WEATHER[wea];
+ const sky=new THREE.Color(T.sky),fog=new THREE.Color(T.fog);
+ if(W.gray){const g=new THREE.Color(0x777f88).multiplyScalar(T.night?.25:1);sky.lerp(g,W.gray);fog.lerp(g,W.gray);}
+ scene.background=sky;scene.fog=new THREE.FogExp2(fog,.006*W.fogK*(T.night?1.3:1));
+ sun.color.set(T.sun);sun.intensity=T.si*W.dim*(wea==='Солнце'?1:.35);sun.position.set(...T.pos);
+ sun.castShadow=wea==='Солнце';
+ hemi.intensity=T.hemi*W.dim*1.2;
+ scene.environmentIntensity=T.env*W.dim;
+ renderer.toneMappingExposure=T.night?1.2:1;
+ orb.position.set(...T.pos).multiplyScalar(4);orb.visible=wea==='Солнце';
+ orb.material.color.set(time==='Ночь'?0xdde6ff:time==='День'?0xffffee:0xffa060);
+ const night=T.night;
+ headMat.emissiveIntensity=night*3;tailMat.emissiveIntensity=night*2.5+.3;
+ spots.forEach(s=>s.intensity=night*200);tailL.intensity=night*3;
+ const wet=document.getElementById('wet').checked;
+ groundMat.color.set(wea!=='Солнце'&&wet?0x222428:0x3a3a3e);groundMat.roughness=wea==='Дождь'&&wet?.25:.9;
+ snowCover.material.opacity=wea==='Снег'?.95:0;
+ treeG.children.forEach(t=>t.children[1].material.color.set(wea==='Снег'?0xe4ecf2:0x2d5a35));
+ parts.visible=W.p>0;pmat.color.set(W.p===2?0xffffff:0xaabbdd);pmat.size=W.p===2?.14:.06;pmat.opacity=W.p===2?.9:.55;
+}
+const cEl=document.getElementById('colors');
+COLORS.forEach((c,i)=>{const d=document.createElement('div');d.className='sw'+(i?'':' on');
+ d.innerHTML=`<div class="dot" style="background:#${c.hex.toString(16).padStart(6,'0')}"></div><div>${c.n}<small>${c.c}</small></div>`;
+ d.onclick=()=>{cur=c;[...cEl.children].forEach(e=>e.classList.remove('on'));d.classList.add('on');applyPaint();};cEl.appendChild(d);});
+function btns(id,obj,get,set){const el=document.getElementById(id);Object.keys(obj).forEach(k=>{const b=document.createElement('div');b.className='btn'+(get()===k?' on':'');b.textContent=k;
+ b.onclick=()=>{set(k);[...el.children].forEach(e=>e.classList.toggle('on',e===b));apply();};el.appendChild(b);});}
+btns('times',TIMES,()=>time,v=>time=v);btns('weather',WEATHER,()=>wea,v=>wea=v);
+document.getElementById('wet').onchange=apply;
+document.getElementById('tg').onclick=()=>document.getElementById('ui').classList.toggle('min');
+const rot=document.getElementById('rot');
+applyPaint();apply();
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+const clock=new THREE.Clock();
+(function loop(){const dt=clock.getDelta();
+ if(rot.checked)car.rotation.y+=dt*.4;
+ if(wea!=='Солнце'){const p=pg.attributes.position,rain=wea==='Дождь';
+  for(let i=0;i<N;i++){let y=p.getY(i)-(rain?25:1.8)*dt;
+   if(!rain)p.setX(i,p.getX(i)+Math.sin(performance.now()/800+i)*.01);
+   if(y<0)y=25;p.setY(i,y);}p.needsUpdate=true;
+  parts.position.set(cam.position.x*.8,0,cam.position.z*.8);}
+ ctl.update();renderer.render(scene,cam);requestAnimationFrame(loop);})();
+</script></body></html>
